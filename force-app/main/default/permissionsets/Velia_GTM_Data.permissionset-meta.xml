@@ -3,6 +3,16 @@
     <description>Field access for Velia GTM data loads.</description>
     <fieldPermissions>
         <editable>true</editable>
+        <field>Account.Velia_Created_By__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Account.Velia_Created_Date__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>Account.Velia_Legacy_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
