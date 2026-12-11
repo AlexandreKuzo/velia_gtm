@@ -1,0 +1,78 @@
+name: Deploy after merge
+
+# Runs when a PR is merged into main. Deploys only the delta of the merge.
+# The "production" GitHub Environment can require a manual approval
+# (Settings > Environments > production > Required reviewers).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "force-app/**"
+
+# Never two deployments at the same time, and never cancel one in progress.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      BEFORE_SHA: ${{ github.event.before }}
+      AFTER_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout (full history, needed to compute the delta)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Salesforce CLI and sfdx-git-delta
+        run: |
+          npm install --global @salesforce/cli
+          echo y | sf plugins install sfdx-git-delta
+
+      - name: Authenticate to the target org
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
+        run: |
+          echo "$SFDX_AUTH_URL" > auth.txt
+          sf org login sfdx-url --sfdx-url-file auth.txt --alias target
+          rm auth.txt
+
+      - name: Build the delta package
+        run: |
+          mkdir -p changed
+          sf sgd source delta \
+            --from "$BEFORE_SHA" \
+            --to "$AFTER_SHA" \
+            --output-dir changed \
+            --generate-delta
+
+      - name: Check there is something to deploy
+        id: delta
+        run: |
+          if [ -f changed/package/package.xml ] && grep -q "<types>" changed/package/package.xml; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No deployable metadata change, nothing to deploy."
+          fi
+
+      - name: Deploy and run Apex tests
+        if: steps.delta.outputs.has_changes == 'true'
+        run: |
+          sf project deploy start \
+            --manifest changed/package/package.xml \
+            --target-org target \
+            --test-level RunLocalTests \
+            --wait 60
