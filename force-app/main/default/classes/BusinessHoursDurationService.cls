@@ -1,3 +1,15 @@
+/**
+ * @description       :
+ * @author              : from Salesforce.com
+ * @group               : 
+ * @last modified on    : 12-11-2026
+ * @last modified by    : from Salesforce.com
+ * Modifications Log   
+ * Ver   Date         Author       Modification
+ * 1.0   12-11-2026   from Salesforce.com   Initial Version
+ */
+
+
 public with sharing class BusinessHoursDurationService {
     @InvocableMethod(label='Calculate Business Hours Duration')
     public static List<Long> calculate(List<Request> requests) {

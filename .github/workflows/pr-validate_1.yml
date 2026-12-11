@@ -1,0 +1,76 @@
+name: Validate pull request
+
+# Runs on every PR targeting main or UAT when Salesforce metadata changes.
+# It computes ONLY what changed (delta), validates it against a target org and
+# runs the Apex tests. Nothing is saved in the org: validation only.
+
+on:
+  pull_request:
+    branches: [main, UAT]
+    paths:
+      - "force-app/**"
+
+# A new push to the same PR cancels the previous validation.
+concurrency:
+  group: validate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - name: Checkout (full history, needed to compute the delta)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Salesforce CLI and sfdx-git-delta
+        run: |
+          npm install --global @salesforce/cli
+          echo y | sf plugins install sfdx-git-delta
+
+      - name: Authenticate to the validation org
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
+        run: |
+          echo "$SFDX_AUTH_URL" > auth.txt
+          sf org login sfdx-url --sfdx-url-file auth.txt --alias target
+          rm auth.txt
+
+      - name: Build the delta package (only what changed)
+        run: |
+          mkdir -p changed
+          sf sgd source delta \
+            --from "origin/${BASE_REF}" \
+            --to HEAD \
+            --output-dir changed \
+            --generate-delta
+
+      - name: Check there is something to validate
+        id: delta
+        run: |
+          if [ -f changed/package/package.xml ] && grep -q "<types>" changed/package/package.xml; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No deployable metadata change, skipping validation."
+          fi
+
+      - name: Validate deployment and run Apex tests
+        if: steps.delta.outputs.has_changes == 'true'
+        run: |
+          sf project deploy validate \
+            --manifest changed/package/package.xml \
+            --target-org target \
+            --test-level RunLocalTests \
+            --wait 60
